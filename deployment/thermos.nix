@@ -248,7 +248,7 @@ with lib;
           export IMPORTER_COUNT=${toString cfg.importer.importerCount}
           export DEFAULT_USER_AUTH=${cfg.ui.defaultUserAuth}
 
-          exec ${cfg.jre}/bin/java "-XX:OnOutOfMemoryError=${oom-kill "imports"} %p" ${cfg.importer.javaArgs} -jar ${cfg.jar}
+          exec ${cfg.jre}/bin/java -XX:-UseBASE64Intrinsics "-XX:OnOutOfMemoryError=${oom-kill "imports"} %p" ${cfg.importer.javaArgs} -jar ${cfg.jar}
         '';
       };
     };
