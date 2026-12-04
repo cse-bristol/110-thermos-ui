@@ -18,7 +18,8 @@
             [thermos-frontend.popover :as popover]
             [thermos-frontend.preload :as preload]
             [thermos-frontend.toaster :as toaster]
-            [thermos-frontend.transit :as transit]))
+            [thermos-frontend.transit :as transit]
+            [clojure.string :as string]))
 
 (defn- get-transit
   "GET `url`, and call `handler` with the transit it sends"
@@ -48,21 +49,28 @@
 (defn- save-set! [name scope categories]
   (let [content (parameters/extract (document/keep-interesting (doc/current [])) categories)
         data (js/FormData.)]
-    (.append data "name" name)
-    (.append data "scope" scope)
-    (.append data "content" (js/Blob. #js [(transit/write content)]
-                                      #js {"type" transit/content-type})
-             "content.json")
-    (xhr/send "/parameters/new"
-              (fn [e]
-                (let [^js target (.-target e)]
-                  (if (.isSuccess target)
-                    (let [{:keys [id]} (transit/read (.getResponseText target))]
-                      (toaster/show!
-                       [:div.toaster.toaster--success
-                        "Saved parameter set " [:a {:href (str "/parameters/" id) :target "_blank"} name]]))
-                    (toaster/show! [:div.toaster.toaster--error "Could not save the parameter set"]))))
-              "POST" data)))
+    (if-let [diameters (seq (document/non-integer-pipe-diameters content))]
+      ;; the server can't read these (see document/non-integer-pipe-diameters)
+      (toaster/show!
+       [:div.toaster.toaster--error
+        "Pipe sizes (NB) must be whole numbers of mm. Please change "
+        (string/join ", " diameters) " on the pipe costs page."])
+      (do
+        (.append data "name" name)
+        (.append data "scope" scope)
+        (.append data "content" (js/Blob. #js [(transit/write content)]
+                                          #js {"type" transit/content-type})
+                 "content.json")
+        (xhr/send "/parameters/new"
+                  (fn [e]
+                    (let [^js target (.-target e)]
+                      (if (.isSuccess target)
+                        (let [{:keys [id]} (transit/read (.getResponseText target))]
+                          (toaster/show!
+                           [:div.toaster.toaster--success
+                            "Saved parameter set " [:a {:href (str "/parameters/" id) :target "_blank"} name]]))
+                        (toaster/show! [:div.toaster.toaster--error "Could not save the parameter set"]))))
+                  "POST" data)))))
 
 (defn- save-dialog []
   (reagent/with-let [*name (reagent/atom "")

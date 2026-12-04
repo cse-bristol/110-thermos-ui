@@ -7,6 +7,7 @@
             [thermos-specs.candidate :as candidate]
             [thermos-specs.tariff :as tariff]
             [thermos-frontend.inputs :as inputs]
+            [thermos-frontend.toaster :as toaster]
             [reagent.core :as reagent]
             [thermos-pages.symbols :as symbols]
             [re-frame.core :as rf]
@@ -127,6 +128,22 @@
            [:tr {:key ix}
             [:td [inputs/number2 {:value dia :min 10 :max 3000
                                   :style {:max-width :5em}
+                                  ;; sizes are map keys. One which isn't a whole
+                                  ;; number is kept but flagged, and the editor
+                                  ;; won't save it (document/non-integer-pipe-diameters);
+                                  ;; changing one to another's would merge their rows
+                                  :warn
+                                  (fn [v]
+                                    (when-not (document/whole-number? v)
+                                      "Pipe sizes must be whole numbers of mm: you can't save until this is changed"))
+                                  :validate
+                                  (fn [v]
+                                    (when (and (not= v dia)
+                                               (some #(== v (:diameter %)) (vals rows)))
+                                      (str "There is already a row for " v " mm")))
+                                  :on-reject
+                                  (fn [message]
+                                    (toaster/show! [:div.toaster.toaster--error message]))
                                   :on-blur
                                   (fn [v]
                                     (rf/dispatch [:pipe/change-diameter dia v]))

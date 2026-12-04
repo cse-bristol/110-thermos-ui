@@ -380,6 +380,21 @@
        (some (comp #{:building} ::candidate/type) (vals (::candidates document)))
        (some candidate/has-supply? (vals (::candidates document)))))
 
+(defn whole-number?
+  "Whether `x` is a number with no fractional part, such as 20 or 20.0"
+  [x]
+  (and (number? x) (== x (Math/floor x))))
+
+(defn non-integer-pipe-diameters
+  "The pipe-cost diameters (NB, mm) of `document` which aren't whole
+  numbers, in order. Diameters are map keys, and the editor's transit
+  can't send a key like 20.1 (issue #46), so the editor won't save, run
+  or export a document with any."
+  [document]
+  (->> (keys (:rows (::pipe-costs document)))
+       (remove whole-number?)
+       (sort)))
+
 (defn tariff-for-id [doc tariff-id]
   (if (= :market tariff-id)
     tariff-id

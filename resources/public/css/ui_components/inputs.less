@@ -27,6 +27,11 @@ input, select, textarea {
     border-radius: @border-radius;
     height: @input-height;
     padding: 0 8px;
+    // inputs/fmt sets a custom validity when it rejects what was typed
+    &:invalid {
+      border-color: red;
+      outline-color: red;
+    }
 }
 
 .checkbox-label {
