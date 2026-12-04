@@ -66,28 +66,45 @@
 
 (enable-console-print!)
 
+(defn- pipe-diameter-error
+  "If `db` has pipe-cost diameters which aren't whole numbers, which
+  the server can't take (see document/non-integer-pipe-diameters), the
+  effects to show the pipe costs page and say what to change."
+  [db]
+  (when-let [diameters (seq (document/non-integer-pipe-diameters db))]
+    {:db (view/switch-to-pipe-costs db)
+     :fx [[::fx/call [toaster/show!
+                      [:div.toaster.toaster--error
+                       "Pipe sizes (NB) must be whole numbers of mm. Please change "
+                       (s/join ", " diameters) " on this page."]]]]}))
+
 (rf/reg-event-fx
  ::save
  ;; save the document as `name`, and run it if `run?` (:network,
  ;; :supply, ...) and it can be run
  (fn [{db :db} [_ name run?]]
-   (let [can-run (document/is-runnable? db)
-         invalid (and run? (not can-run))]
-     {:fx
-      [(when invalid
-         [::fx/call [toaster/show!
-                     [:div.toaster.toaster--error
-                      "Cannot optimise until you have added some demands and supplies!"]]])
+   (or
+    (pipe-diameter-error db)
+    (let [can-run (document/is-runnable? db)
+          invalid (and run? (not can-run))]
+      {:fx
+       [(when invalid
+          [::fx/call [toaster/show!
+                      [:div.toaster.toaster--error
+                       "Cannot optimise until you have added some demands and supplies!"]]])
 
-       (when-not (and invalid (not (db/needs-save? db)))
-         [:dispatch
-          [:server/save name (when (and run? can-run) run?)
-           #(cond
-              (= % 403)
-              (toaster/show! [:div.toaster.toaster--error "You have exceeded your weekly job quota"])
+        (when-not (and invalid (not (db/needs-save? db)))
+          [:dispatch
+           [:server/save name (when (and run? can-run) run?)
+            #(cond
+               (= % 403)
+               (toaster/show! [:div.toaster.toaster--error "You have exceeded your weekly job quota"])
 
-              (not invalid)
-              (toaster/show! [:div.toaster.toaster--success "Project saved"]))]])]})))
+               (not (<= 200 % 299))
+               (toaster/show! [:div.toaster.toaster--error "Save failed. Please try again."])
+
+               (not invalid)
+               (toaster/show! [:div.toaster.toaster--success "Project saved"]))]])]}))))
 
 (defn do-save [name run?]
   (rf/dispatch [::save name run?]))
@@ -112,7 +129,8 @@
 (rf/reg-event-fx
  ::export
  (fn [{db :db} [_ url extension]]
-   {:fx [[::fx/call [download! (document/keep-interesting db) (:name (db/server db)) url extension]]]}))
+   (or (pipe-diameter-error db)
+       {:fx [[::fx/call [download! (document/keep-interesting db) (:name (db/server db)) url extension]]]})))
 
 
 (defn map-page []

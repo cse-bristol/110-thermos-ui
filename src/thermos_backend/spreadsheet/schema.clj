@@ -9,7 +9,8 @@
             [malli.util :as mu]
             [clojure.string :as string]
             [com.rpl.specter :as S]
-            [thermos-backend.spreadsheet.common :as sheet]))
+            [thermos-backend.spreadsheet.common :as sheet]
+            [thermos-specs.document :as document]))
 
 (def required-parameters
   #{:flow-temperature
@@ -315,7 +316,12 @@
                 [:losses {:optional true} string?]
                 [:pipe-cost string?]]]
       [:rows [:sequential [:map
-                           [:nb number?]
+                           ;; diameters are map keys, which the editor
+                           ;; can only send as whole numbers
+                           ;; (document/non-integer-pipe-diameters)
+                           [:nb [:and number?
+                                 [:fn {:error/message "should be a whole number of mm"}
+                                  document/whole-number?]]]
                            [:capacity {:optional true} [:or number? nil?]]
                            [:losses {:optional true} [:or number? nil?]]
                            [:pipe-cost number?]

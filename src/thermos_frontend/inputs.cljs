@@ -53,15 +53,44 @@
   (when (nil? x)
     (str s " is not a valid input")))
 
-(defn fmt [{:keys [on-change on-blur value validate read print]
-            :or {validate default-validate}}]
+;; An input is marked invalid (see .number-input:invalid), with the reason
+;; as its tooltip, when what's typed fails `validate`, which stops it being
+;; used, or `warn`, which doesn't: the value is used but flagged, for
+;; something else (e.g. saving) to refuse.
+
+(defn- show-error!
+  "Mark `input` invalid with message `err`, shown as its tooltip, or
+  valid again if `err` is nil, with its usual `title`"
+  [^js input err title]
+  (when input
+    (.setCustomValidity input (or err ""))
+    (set! (.-title input) (or err title ""))))
+
+(defn- warning
+  "What `warn` in `atts` says about the input's current `value`"
+  [{:keys [warn print value]}]
+  (when warn (warn (print value) value)))
+
+(defn fmt
+  "A text input for a value which is `print`ed and `read`.
+  - `validate` [s v]: why the text s, read as v, can't be used, or nil
+  - `warn` [s v]: why the value is wrong, though it's used anyway, or nil
+  - `on-reject` [message]: if given, text which fails `validate` is put
+    back to `value` when the input loses focus, and this is called"
+  [{:keys [on-change on-blur value validate read print]
+    :or {validate default-validate}}]
   (let [element (atom nil)]
     (reagent/create-class
      {:display-name "fmt-input"
+
+      :component-did-mount
+      (fn [this]
+        (let [atts (second (reagent/argv this))]
+          (show-error! @element (warning atts) (:title atts))))
   
       :component-did-update
       (fn [this old-argv]
-        (let [{:keys [value print read validate]}
+        (let [{:keys [value print read validate] :as atts}
               (-> (reagent/argv this)
                   (second))
               element @element]
@@ -69,42 +98,55 @@
                      (= js/document.activeElement element)
                      ;; this may be a little slow, but it's easy
                      (= (read (.-value element)) value))
-            (set! (.-value element) (print value)))))
-  
+            (set! (.-value element) (print value))
+            (show-error! element (warning atts) (:title atts)))))
+
       :reagent-render
-      (fn [{:keys [value print read on-change on-blur validate]
+      (fn [{:keys [value print read on-change on-blur validate warn on-reject]
             :or {validate default-validate}
             :as atts}]
-        [:input
-         (-> atts
-             (dissoc :value :print :read :validate)
-             (assoc :type (:type atts :text)
-                    :default-value (print value)
-                    :on-change (and on-change
-                                    (fn [e]
-                                      (let [s (-> e .-target .-value)
-                                            v (read s)
-                                            err (validate s v)]
-                                        (when (and on-change (not err))
-                                          (on-change v)))))
-                    :ref (fn [e]
-                           (reset! element e)
-                           (when-let [ref (:ref atts)] (ref e)))
-                    :on-blur (if on-blur
-                               (fn [e]
-                                 (let [s (-> e .-target .-value)
-                                       v (read s)
-                                       err (validate s v)]
-                                   (when-not err (on-blur v))))
-                               
-                               (fn [e]
-                                 (set! (-> e .-target .-value) (print value))))
-                    ))
-         ])})))
+        (let [check (fn [s v] (or (validate s v) (when warn (warn s v))))]
+          [:input
+           (-> atts
+               (dissoc :value :print :read :validate :warn :on-reject)
+               (assoc :type (:type atts :text)
+                      :default-value (print value)
+                      :on-change (and on-change
+                                      (fn [e]
+                                        (let [s (-> e .-target .-value)
+                                              v (read s)]
+                                          (show-error! (.-target e) (check s v) (:title atts))
+                                          (when-not (validate s v)
+                                            (on-change v)))))
+                      :ref (fn [e]
+                             (reset! element e)
+                             (when-let [ref (:ref atts)] (ref e)))
+                      :on-blur (if on-blur
+                                 (fn [e]
+                                   (let [input (.-target e)
+                                         s (.-value input)
+                                         v (read s)
+                                         err (validate s v)]
+                                     (cond
+                                       (not err)
+                                       (do (show-error! input (check s v) (:title atts))
+                                           (on-blur v))
+
+                                       on-reject
+                                       (do (set! (.-value input) (print value))
+                                           (show-error! input (warning atts) (:title atts))
+                                           (on-reject err))
+
+                                       :else
+                                       (show-error! input err (:title atts)))))
+                                 
+                                 (fn [e]
+                                   (set! (-> e .-target .-value) (print value))
+                                   (show-error! (.-target e) (warning atts) (:title atts))))))]))})))
 
 
 (defn number2 [atts]
-  (let [{:keys [value-atom scale step empty-value on-change on-blur]
+  (let [{:keys [value-atom scale step empty-value on-change on-blur validate warn]
          :or {scale 1.0}
          :as atts} (with-path atts)
         has-empty-value empty-value
@@ -120,10 +162,20 @@
                     (let [v (js/parseFloat s)]
                       (when (number? v) (/ v scale)))))
 
+        ;; `validate`, if given, says what's wrong with a number, or nil
         validate-fn
         (fn [s v]
-          (when-not (or v (and has-empty-value (string/blank? s)))
-            "Should be a number"))
+          (cond
+            (not (or v (and has-empty-value (string/blank? s))))
+            "Should be a number"
+
+            (and validate (number? v))
+            (validate v)))
+
+        ;; and `warn` what's wrong with one, though it's used anyway
+        warn-fn
+        (when warn
+          (fn [_ v] (when (number? v) (warn v))))
 
         print-fn
         (fn [x] (if (or (not (number? x))
@@ -139,6 +191,7 @@
                     :on-blur on-blur
                     :read  read-fn
                     :validate validate-fn
+                    :warn warn-fn
                     :placeholder empty-value-label
                     :print print-fn)
              (cond-> value-atom
